@@ -1,0 +1,20 @@
+# dependencies and builds
+node_modules/
+.next/
+out/
+*.tsbuildinfo
+next-env.d.ts
+*.log
+
+# secrets and local tooling
+.env*
+.vercel/
+.playwright-mcp/
+
+# private material, never published
+_source/
+SPEC.md
+scripts/
+
+# the résumé is served by the live site only, not kept in the repo
+public/Tejo_Sridhar_Resume.pdf
