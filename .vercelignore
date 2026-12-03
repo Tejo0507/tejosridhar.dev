@@ -1,0 +1,9 @@
+_source
+.next
+node_modules
+scripts
+SPEC.md
+.env*
+*.tsbuildinfo
+.playwright-mcp
+*.log
