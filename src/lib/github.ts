@@ -1,0 +1,171 @@
+import "server-only";
+
+/**
+ * Live GitHub data for the site, fetched on the server and cached briefly so the public
+ * API's rate limit is never an issue. Set GITHUB_TOKEN in .env to raise that limit.
+ */
+
+export const GITHUB_USER = "Tejo0507";
+
+export type Day = { date: string; count: number; level: 0 | 1 | 2 | 3 | 4 };
+export type Contributions = {
+  days: Day[];
+  total: number;
+  longestStreak: number;
+  currentStreak: number;
+  best: { date: string; count: number };
+  activeDays: number;
+};
+
+export type ActivityKind = "commit" | "pr-merged" | "pr-opened" | "release" | "repo";
+export type Activity = {
+  id: string;
+  kind: ActivityKind;
+  title: string;
+  repo: string;
+  url: string;
+  ref?: string; // short sha or #number
+  extra?: number; // more commits in the same push
+  at: string;
+};
+
+const headers: HeadersInit = {
+  Accept: "application/vnd.github+json",
+  "X-GitHub-Api-Version": "2022-11-28",
+  ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
+};
+
+/** GitHub's own public contribution calendar (the graph on the profile page). */
+async function fromGitHub(): Promise<Day[] | null> {
+  const r = await fetch(`https://github.com/users/${GITHUB_USER}/contributions`, {
+    headers: { "User-Agent": "portfolio-site" },
+    next: { revalidate: 1800 },
+  });
+  if (!r.ok) return null;
+  const html = await r.text();
+  const tips = new Map<string, number>();
+  for (const m of html.matchAll(/<tool-tip[^>]*\bfor="([^"]+)"[^>]*>([^<]*)<\/tool-tip>/g)) {
+    const n = /^([\d,]+) contribution/.exec(m[2]);
+    tips.set(m[1], n ? Number(n[1].replace(/,/g, "")) : 0);
+  }
+  const days: Day[] = [];
+  for (const m of html.matchAll(/<td\b[^>]*\bdata-date="([^"]+)"[^>]*>/g)) {
+    const tag = m[0];
+    const id = /\bid="([^"]+)"/.exec(tag)?.[1] ?? "";
+    const level = Number(/\bdata-level="(\d)"/.exec(tag)?.[1] ?? 0) as Day["level"];
+    days.push({ date: m[1], count: tips.get(id) ?? 0, level });
+  }
+  if (days.length < 300) return null;
+  return days.sort((a, b) => a.date.localeCompare(b.date));
+}
+
+async function fromMirror(): Promise<Day[] | null> {
+  const r = await fetch(`https://github-contributions-api.jogruber.de/v4/${GITHUB_USER}?y=last`, {
+    next: { revalidate: 1800 },
+  });
+  if (!r.ok) return null;
+  return ((await r.json()) as { contributions: Day[] }).contributions;
+}
+
+export async function getContributions(): Promise<Contributions | null> {
+  try {
+    const days = (await fromGitHub().catch(() => null)) ?? (await fromMirror());
+    if (!days?.length) return null;
+    const total = days.reduce((s, d) => s + d.count, 0);
+    let longest = 0, run = 0, best = { date: days[0]?.date ?? "", count: 0 }, active = 0;
+    for (const d of days) {
+      if (d.count > 0) { run++; active++; longest = Math.max(longest, run); } else run = 0;
+      if (d.count > best.count) best = { date: d.date, count: d.count };
+    }
+    // current streak: count back from today, allowing today to still be empty
+    let current = 0;
+    for (let i = days.length - 1; i >= 0; i--) {
+      if (days[i].count > 0) current++;
+      else if (i === days.length - 1) continue;
+      else break;
+    }
+    return { days, total, longestStreak: longest, currentStreak: current, best, activeDays: active };
+  } catch {
+    return null;
+  }
+}
+
+type GhEvent = {
+  id: string;
+  type: string;
+  repo: { name: string };
+  created_at: string;
+  payload: {
+    action?: string;
+    number?: number;
+    head?: string;
+    before?: string;
+    ref?: string | null;
+    ref_type?: string;
+    pull_request?: { number: number; head?: { ref: string }; title?: string };
+    release?: { name?: string; tag_name?: string; html_url?: string };
+  };
+};
+
+/** "chore/test-temp-cleanup-and-typing" → "Test temp cleanup and typing" */
+function branchTitle(ref: string) {
+  const s = ref.replace(/^[a-z]+\//, "").replace(/[-_]+/g, " ").trim();
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+async function pushCommits(repo: string, before: string, head: string) {
+  try {
+    // commit ranges never change, so these can be cached for a long time
+    const r = await fetch(`https://api.github.com/repos/${repo}/compare/${before}...${head}`, { headers, next: { revalidate: 86400 } });
+    if (!r.ok) return null;
+    const j = (await r.json()) as { commits: { sha: string; commit: { message: string } }[] };
+    return j.commits;
+  } catch {
+    return null;
+  }
+}
+
+export async function getActivity(limit = 8): Promise<Activity[] | null> {
+  try {
+    const r = await fetch(`https://api.github.com/users/${GITHUB_USER}/events/public?per_page=60`, { headers, next: { revalidate: 300 } });
+    if (!r.ok) return null;
+    const events = (await r.json()) as GhEvent[];
+    const out: Activity[] = [];
+
+    for (const e of events) {
+      if (out.length >= limit) break;
+      const repo = e.repo.name;
+      const p = e.payload;
+
+      if (e.type === "PushEvent" && p.head && p.before) {
+        const commits = await pushCommits(repo, p.before, p.head);
+        const last = commits?.[commits.length - 1];
+        if (!last) continue;
+        // skip the merge commits GitHub writes when a PR lands; the PR event covers those
+        const msg = last.commit.message.split("\n")[0];
+        if (/^Merge pull request #/.test(msg)) continue;
+        out.push({
+          id: e.id, kind: "commit", title: msg, repo,
+          url: `https://github.com/${repo}/commit/${last.sha}`,
+          ref: last.sha.slice(0, 7), extra: Math.max(0, commits.length - 1), at: e.created_at,
+        });
+      } else if (e.type === "PullRequestEvent" && p.pull_request) {
+        const n = p.pull_request.number;
+        if (p.action !== "merged" && p.action !== "opened" && p.action !== "reopened") continue;
+        const kind: ActivityKind = p.action === "merged" ? "pr-merged" : "pr-opened";
+        const title = p.pull_request.title ?? (p.pull_request.head?.ref ? branchTitle(p.pull_request.head.ref) : `Pull request #${n}`);
+        out.push({ id: e.id, kind, title, repo, url: `https://github.com/${repo}/pull/${n}`, ref: `#${n}`, at: e.created_at });
+      } else if (e.type === "ReleaseEvent" && p.release) {
+        out.push({
+          id: e.id, kind: "release", title: p.release.name || p.release.tag_name || "New release", repo,
+          url: p.release.html_url ?? `https://github.com/${repo}/releases`, ref: p.release.tag_name, at: e.created_at,
+        });
+      } else if (e.type === "CreateEvent" && p.ref_type === "repository") {
+        out.push({ id: e.id, kind: "repo", title: "Created a new repository", repo, url: `https://github.com/${repo}`, at: e.created_at });
+      }
+    }
+    return out;
+  } catch {
+    return null;
+  }
+}
