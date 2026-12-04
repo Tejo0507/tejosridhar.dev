@@ -164,11 +164,15 @@ export async function getActivity(limit = 8): Promise<Activity[] | null> {
       } else if (e.type === "PullRequestEvent" && p.pull_request) {
         const n = p.pull_request.number;
         if (p.action !== "merged" && p.action !== "opened" && p.action !== "reopened") continue;
-        // Newest first: once a PR is shown as merged, skip its older "opened" entry.
+        // One entry per PR. GitHub can list "opened" before "merged" when both land in the
+        // same second, so check for a merge anywhere in the feed, not just earlier.
         const key = `${repo}#${n}`;
         if (seenPrs.has(key)) continue;
         seenPrs.add(key);
-        const kind: ActivityKind = p.action === "merged" ? "pr-merged" : "pr-opened";
+        const merged = events.some(
+          (x) => x.type === "PullRequestEvent" && x.repo.name === repo && x.payload.pull_request?.number === n && x.payload.action === "merged"
+        );
+        const kind: ActivityKind = merged ? "pr-merged" : "pr-opened";
         const title =
           p.pull_request.title ??
           (await prTitle(repo, n)) ??
