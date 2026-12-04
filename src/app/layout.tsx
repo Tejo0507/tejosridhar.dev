@@ -2,6 +2,7 @@ import type { Metadata, Viewport } from "next";
 import { Geist, Host_Grotesk } from "next/font/google";
 import "./globals.css";
 import { person } from "@/content/data";
+import { scrollBody, scrollHead } from "@/lib/scroll";
 import { TooltipProvider } from "@/components/ui/tooltip";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
@@ -50,7 +51,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className={`${geist.variable} ${host.variable}`} suppressHydrationWarning>
       <head>
-        <script dangerouslySetInnerHTML={{ __html: themeScript }} />
+        <script dangerouslySetInnerHTML={{ __html: themeScript + scrollHead }} />
         <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }} />
       </head>
       <body>
@@ -58,6 +59,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           Skip to content
         </a>
         <TooltipProvider delayDuration={150}>{children}</TooltipProvider>
+        <script dangerouslySetInnerHTML={{ __html: scrollBody }} />
       </body>
     </html>
   );
