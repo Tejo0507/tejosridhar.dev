@@ -179,9 +179,18 @@ export function GitHubLive({ initial }: { initial: Data }) {
     if (!visible) return;
     const tick = setInterval(() => setNow(Date.now()), 30_000);
     const pull = async () => {
+      if (document.hidden) return; // no polling from background tabs
       try {
         const r = await fetch("/api/github", { cache: "no-store" });
-        if (r.ok) setData(await r.json());
+        if (!r.ok) return;
+        const next = (await r.json()) as typeof data;
+        // A failed upstream fetch comes back as null: keep what is already on screen.
+        setData((prev) => ({
+          ...prev,
+          contributions: next.contributions ?? prev.contributions,
+          activity: next.activity ?? prev.activity,
+          fetchedAt: next.fetchedAt ?? prev.fetchedAt,
+        }));
       } catch {}
     };
     // Pull once on arrival (this also wakes the server cache), once more when that refresh has landed, then every minute.
