@@ -4,8 +4,13 @@ import { certs, education, morphism, papers, person, projects, stack } from "./d
 
 export const site = "https://www.tejosridhar.dev";
 export const title = "Tejo Sridhar M V S | AI/ML Engineer";
+// What link previews and search snippets show, in the same voice as the site.
 export const description =
-  "Tejo Sridhar M V S is an AI/ML engineer in Chennai and a B.Tech CSE (AI & ML) student at SRMIST. He built Morphism Engine, a formally verified pipeline engine on PyPI, and researches quantized LLMs, interpretability and trustworthy AI.";
+  "I'm Tejo, an AI/ML engineer in Chennai and a CSE (AI & ML) student at SRMIST. I made Morphism Engine, a Python CLI on PyPI, and I research LLM quantization and interpretability.";
+
+// The same facts in the third person, for structured data and llms.txt.
+export const bio =
+  "Tejo Sridhar M V S is an AI/ML engineer in Chennai and a B.Tech CSE (AI & ML) student at SRMIST. Author of Morphism Engine, a Python CLI on PyPI. Research on LLM quantization and interpretability.";
 
 export const keywords = [
   "Tejo Sridhar",
@@ -33,7 +38,7 @@ export function jsonLd() {
     name: person.name,
     alternateName: ["Tejo Sridhar", "Tejo"],
     jobTitle: person.role,
-    description,
+    description: bio,
     url: site,
     image: `${site}/about/tejo.webp`,
     email: `mailto:${person.email}`,
@@ -102,7 +107,7 @@ export function jsonLd() {
         "@id": id("website"),
         url: site,
         name: "Tejo Sridhar",
-        description,
+        description: bio,
         inLanguage: "en",
         publisher: author,
       },
@@ -128,7 +133,7 @@ export function llmsTxt() {
   const lines = [
     `# ${person.name}`,
     "",
-    `> ${description}`,
+    `> ${bio}`,
     "",
     `- Website: ${site}`,
     `- GitHub: ${person.links.github}`,
