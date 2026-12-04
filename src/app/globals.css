@@ -110,7 +110,8 @@
   html {
     @apply font-sans;
     -webkit-text-size-adjust: 100%;
-    scroll-behavior: smooth;
+    /* No CSS smooth scrolling: it made opening /#section or refreshing crawl through the whole
+       page. Section links scroll smoothly from src/lib/scroll.ts instead. */
   }
   body {
     @apply bg-background text-foreground antialiased;
@@ -120,10 +121,6 @@
   button:not(:disabled), [role="button"]:not(:disabled) { cursor: pointer; }
   h1, h2, h3 { font-family: var(--font-heading); }
   ::selection { background: var(--heat-3); color: #fff; }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  html { scroll-behavior: auto; }
 }
 
 /* GitHub contribution cells sweep in, column by column */
