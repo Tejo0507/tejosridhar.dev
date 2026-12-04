@@ -46,7 +46,7 @@ function Graph({ c }: { c: Contributions }) {
   const wrap = useRef<HTMLDivElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
   const inView = useInView(wrap, { once: true, margin: "-80px" });
-  const [tip, setTip] = useState<{ d: Day; x: number; y: number } | null>(null);
+  const [tip, setTip] = useState<{ d: Day; x: number; y: number; align: "left" | "center" | "right" } | null>(null);
 
   // On narrow screens the graph scrolls; start at the most recent weeks.
   useEffect(() => {
@@ -85,7 +85,10 @@ function Graph({ c }: { c: Contributions }) {
               onPointerEnter={!hot && d ? (e) => {
                 const host = wrap.current!.getBoundingClientRect();
                 const r = e.currentTarget.getBoundingClientRect();
-                setTip({ d, x: r.left - host.left + r.width / 2, y: r.top - host.top });
+                const x = r.left - host.left + r.width / 2;
+                // Near either edge, anchor the tooltip to that side so it never gets cut off.
+                const align = x < 130 ? "left" : x > host.width - 130 ? "right" : "center";
+                setTip({ d, x, y: r.top - host.top, align });
               } : undefined}
               className={cn("gh-cell aspect-square rounded-[3px]", !d && "invisible")}
               style={{ backgroundColor: d ? palette[d.level] : "transparent", animationDelay: `${i * 14 + j * 22}ms` }}
@@ -113,7 +116,12 @@ function Graph({ c }: { c: Contributions }) {
         </div>
         {tip ? (
           <div
-            className="pointer-events-none absolute z-10 -translate-x-1/2 -translate-y-full whitespace-nowrap rounded-lg border border-white/10 bg-neutral-900 px-2.5 py-1.5 text-[12.5px] text-neutral-100 shadow-lg"
+            className={cn(
+              "pointer-events-none absolute z-10 -translate-y-full whitespace-nowrap rounded-lg border border-white/10 bg-neutral-900 px-2.5 py-1.5 text-[12.5px] text-neutral-100 shadow-lg",
+              tip.align === "center" && "-translate-x-1/2",
+              tip.align === "left" && "-translate-x-3",
+              tip.align === "right" && "-translate-x-[calc(100%-0.75rem)]"
+            )}
             style={{ left: tip.x, top: tip.y - 6 }}
           >
             <b className="font-semibold">{tip.d.count === 0 ? "No" : tip.d.count} contribution{tip.d.count === 1 ? "" : "s"}</b>

@@ -39,7 +39,7 @@ const headers: HeadersInit = {
 async function fromGitHub(): Promise<Day[] | null> {
   const r = await fetch(`https://github.com/users/${GITHUB_USER}/contributions`, {
     headers: { "User-Agent": "portfolio-site" },
-    next: { revalidate: 1800 },
+    next: { revalidate: 300 },
   });
   if (!r.ok) return null;
   const html = await r.text();
@@ -61,7 +61,7 @@ async function fromGitHub(): Promise<Day[] | null> {
 
 async function fromMirror(): Promise<Day[] | null> {
   const r = await fetch(`https://github-contributions-api.jogruber.de/v4/${GITHUB_USER}?y=last`, {
-    next: { revalidate: 1800 },
+    next: { revalidate: 300 },
   });
   if (!r.ok) return null;
   return ((await r.json()) as { contributions: Day[] }).contributions;
@@ -125,12 +125,24 @@ async function pushCommits(repo: string, before: string, head: string) {
   }
 }
 
+/** GitHub's events feed no longer carries PR titles, so ask for the PR itself. */
+async function prTitle(repo: string, n: number) {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${repo}/pulls/${n}`, { headers, next: { revalidate: 3600 } });
+    if (!r.ok) return null;
+    return ((await r.json()) as { title?: string }).title ?? null;
+  } catch {
+    return null;
+  }
+}
+
 export async function getActivity(limit = 8): Promise<Activity[] | null> {
   try {
     const r = await fetch(`https://api.github.com/users/${GITHUB_USER}/events/public?per_page=60`, { headers, next: { revalidate: 300 } });
     if (!r.ok) return null;
     const events = (await r.json()) as GhEvent[];
     const out: Activity[] = [];
+    const seenPrs = new Set<string>();
 
     for (const e of events) {
       if (out.length >= limit) break;
@@ -152,8 +164,15 @@ export async function getActivity(limit = 8): Promise<Activity[] | null> {
       } else if (e.type === "PullRequestEvent" && p.pull_request) {
         const n = p.pull_request.number;
         if (p.action !== "merged" && p.action !== "opened" && p.action !== "reopened") continue;
+        // Newest first: once a PR is shown as merged, skip its older "opened" entry.
+        const key = `${repo}#${n}`;
+        if (seenPrs.has(key)) continue;
+        seenPrs.add(key);
         const kind: ActivityKind = p.action === "merged" ? "pr-merged" : "pr-opened";
-        const title = p.pull_request.title ?? (p.pull_request.head?.ref ? branchTitle(p.pull_request.head.ref) : `Pull request #${n}`);
+        const title =
+          p.pull_request.title ??
+          (await prTitle(repo, n)) ??
+          (p.pull_request.head?.ref ? branchTitle(p.pull_request.head.ref) : `Pull request #${n}`);
         out.push({ id: e.id, kind, title, repo, url: `https://github.com/${repo}/pull/${n}`, ref: `#${n}`, at: e.created_at });
       } else if (e.type === "ReleaseEvent" && p.release) {
         out.push({
