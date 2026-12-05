@@ -97,6 +97,7 @@ type GhEvent = {
   repo: { name: string };
   created_at: string;
   public?: boolean;
+  actor?: { login: string };
   payload: {
     size?: number;
     action?: string;
@@ -141,11 +142,16 @@ async function prTitle(repo: string, n: number) {
 
 export async function getActivity(limit = 8): Promise<Activity[] | null> {
   try {
-    // With a token for this account, GitHub includes private-repo events too.
+    // With a classic token for this account, GitHub includes private-repo events here too.
     const feed = process.env.GITHUB_TOKEN ? "events" : "events/public";
     const r = await fetch(`https://api.github.com/users/${GITHUB_USER}/${feed}?per_page=60`, { headers, next: { revalidate: 300 } });
     if (!r.ok) return null;
     const events = (await r.json()) as GhEvent[];
+    // Fine-grained tokens get no private items in the account-wide list, so read
+    // recently active private repos one by one and merge their events in.
+    const seen = new Set(events.map((e) => e.id));
+    for (const e of await privateRepoEvents()) if (!seen.has(e.id)) events.push(e);
+    events.sort((a, b) => b.created_at.localeCompare(a.created_at));
     const out: (Activity & { count?: number })[] = [];
     const seenPrs = new Set<string>();
 
@@ -222,6 +228,29 @@ export async function getActivity(limit = 8): Promise<Activity[] | null> {
 }
 
 const PROFILE = `https://github.com/${GITHUB_USER}`;
+
+/** This account's own events from private repos pushed to in the last 30 days. Needs GITHUB_TOKEN. */
+async function privateRepoEvents(): Promise<GhEvent[]> {
+  if (!process.env.GITHUB_TOKEN) return [];
+  try {
+    const r = await fetch("https://api.github.com/user/repos?visibility=private&affiliation=owner&sort=pushed&per_page=10", {
+      headers,
+      next: { revalidate: 300 },
+    });
+    if (!r.ok) return [];
+    const since = Date.now() - 30 * 86400_000;
+    const repos = ((await r.json()) as { full_name: string; pushed_at: string }[]).filter((x) => Date.parse(x.pushed_at) > since);
+    const lists = await Promise.all(
+      repos.map(async (x) => {
+        const res = await fetch(`https://api.github.com/repos/${x.full_name}/events?per_page=30`, { headers, next: { revalidate: 300 } }).catch(() => null);
+        return res?.ok ? ((await res.json()) as GhEvent[]) : [];
+      })
+    );
+    return lists.flat().filter((e) => e.actor?.login === GITHUB_USER).map((e) => ({ ...e, public: false }));
+  } catch {
+    return [];
+  }
+}
 
 function privateTitle(kind: ActivityKind, n: number) {
   if (kind === "commit") return n === 1 ? "Pushed a commit" : `Pushed ${n} commits`;
