@@ -157,7 +157,7 @@ function Feed({ items, now }: { items: Activity[]; now: number }) {
                 <span className="flex items-baseline gap-x-2 text-[13px] text-muted-foreground">
                   <span className={cn("shrink-0 font-medium", k.tone)}>{k.verb}</span>
                   <span className="min-w-0 truncate">
-                    in {a.repo.split("/")[1]}
+                    {a.private ? "in a private repo" : `in ${a.repo.split("/")[1]}`}
                     {a.ref ? <span className="hidden tabular-nums sm:inline"> · {a.ref}</span> : null}
                   </span>
                   <span className="ml-auto shrink-0 whitespace-nowrap tabular-nums">{ago(a.at, now)}</span>
@@ -265,7 +265,7 @@ export function GitHubLive({ initial }: { initial: Data }) {
             <div>
               <h3 className="text-[22px] font-semibold tracking-[-0.02em]">Latest activity</h3>
               <p className="mt-2 max-w-xs text-[15px] leading-relaxed text-muted-foreground">
-                Commits, pull requests and releases from my public repositories. This list refreshes on its own.
+                Commits, pull requests and releases from my repositories, with private ones left unnamed. This list refreshes on its own.
               </p>
             </div>
             <Feed items={items} now={now} />

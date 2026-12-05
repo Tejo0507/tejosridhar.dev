@@ -27,6 +27,7 @@ export type Activity = {
   ref?: string; // short sha or #number
   extra?: number; // more commits in the same push
   at: string;
+  private?: boolean; // from a private repo: no repo name, title or link to it
 };
 
 const headers: HeadersInit = {
@@ -95,7 +96,9 @@ type GhEvent = {
   type: string;
   repo: { name: string };
   created_at: string;
+  public?: boolean;
   payload: {
+    size?: number;
     action?: string;
     number?: number;
     head?: string;
@@ -138,16 +141,24 @@ async function prTitle(repo: string, n: number) {
 
 export async function getActivity(limit = 8): Promise<Activity[] | null> {
   try {
-    const r = await fetch(`https://api.github.com/users/${GITHUB_USER}/events/public?per_page=60`, { headers, next: { revalidate: 300 } });
+    // With a token for this account, GitHub includes private-repo events too.
+    const feed = process.env.GITHUB_TOKEN ? "events" : "events/public";
+    const r = await fetch(`https://api.github.com/users/${GITHUB_USER}/${feed}?per_page=60`, { headers, next: { revalidate: 300 } });
     if (!r.ok) return null;
     const events = (await r.json()) as GhEvent[];
-    const out: Activity[] = [];
+    const out: (Activity & { count?: number })[] = [];
     const seenPrs = new Set<string>();
 
     for (const e of events) {
-      if (out.length >= limit) break;
+      if (out.length >= limit * 3) break;
       const repo = e.repo.name;
       const p = e.payload;
+
+      if (e.public === false) {
+        const item = privateItem(e, events);
+        if (item) out.push(item);
+        continue;
+      }
 
       if (e.type === "PushEvent" && p.head && p.before) {
         const commits = await pushCommits(repo, p.before, p.head);
@@ -187,8 +198,58 @@ export async function getActivity(limit = 8): Promise<Activity[] | null> {
         out.push({ id: e.id, kind: "repo", title: "Created a new repository", repo, url: `https://github.com/${repo}`, at: e.created_at });
       }
     }
-    return out;
+    // GitHub's list is not strictly in time order, so sort, then fold back-to-back
+    // private work of the same kind into one line.
+    out.sort((a, b) => b.at.localeCompare(a.at));
+    const folded: Activity[] = [];
+    let run = 0;
+    for (const item of out) {
+      const prev = folded[folded.length - 1];
+      if (item.private && prev?.private && prev.kind === item.kind) {
+        run += item.count ?? 1;
+        prev.title = privateTitle(prev.kind, run);
+        continue;
+      }
+      run = item.count ?? 1;
+      const { count, ...a } = item;
+      void count;
+      folded.push(a);
+    }
+    return folded.slice(0, limit);
   } catch {
     return null;
   }
+}
+
+const PROFILE = `https://github.com/${GITHUB_USER}`;
+
+function privateTitle(kind: ActivityKind, n: number) {
+  if (kind === "commit") return n === 1 ? "Pushed a commit" : `Pushed ${n} commits`;
+  if (kind === "pr-merged") return n === 1 ? "Merged a pull request" : `Merged ${n} pull requests`;
+  if (kind === "pr-opened") return n === 1 ? "Opened a pull request" : `Opened ${n} pull requests`;
+  return n === 1 ? "Created a repository" : `Created ${n} repositories`;
+}
+
+/** A private-repo event with nothing private in it: no repo name, message, title or link. */
+function privateItem(e: GhEvent, events: GhEvent[]): (Activity & { count: number }) | null {
+  const p = e.payload;
+  const prNumber = (x: GhEvent) => x.payload.pull_request?.number ?? x.payload.number;
+  let kind: ActivityKind | null = null;
+  let count = 1;
+  if (e.type === "PushEvent") {
+    kind = "commit";
+    count = Math.max(1, p.size ?? 1);
+  } else if (e.type === "PullRequestEvent" && p.action === "merged") {
+    kind = "pr-merged";
+  } else if (e.type === "PullRequestEvent" && p.action === "opened") {
+    // the merge entry covers a PR that was opened and merged
+    const merged = events.some(
+      (x) => x.type === "PullRequestEvent" && x.repo.name === e.repo.name && prNumber(x) === prNumber(e) && x.payload.action === "merged"
+    );
+    if (!merged) kind = "pr-opened";
+  } else if (e.type === "CreateEvent" && p.ref_type === "repository") {
+    kind = "repo";
+  }
+  if (!kind) return null;
+  return { id: e.id, kind, title: privateTitle(kind, count), repo: "", url: PROFILE, at: e.created_at, private: true, count };
 }
