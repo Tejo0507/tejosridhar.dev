@@ -36,7 +36,8 @@ export function jsonLd() {
     "@type": "Person",
     "@id": id("person"),
     name: person.name,
-    alternateName: ["Tejo Sridhar", "Tejo"],
+    alternateName: ["Tejo Sridhar", "Tejo Sridhar MVS", "Tejo Sridhar M.V.S.", "Tejo", "Sridhar"],
+    mainEntityOfPage: { "@id": id("profile") },
     jobTitle: person.role,
     description: bio,
     url: site,
@@ -61,7 +62,7 @@ export function jsonLd() {
       credentialCategory: "certification",
       recognizedBy: { "@type": "Organization", name: c.by },
     })),
-    sameAs: [person.links.github, person.links.linkedin, person.links.leetcode],
+    sameAs: [person.links.linkedin, person.links.github, person.links.leetcode, person.links.instagram],
   };
 
   const code = [
@@ -107,6 +108,7 @@ export function jsonLd() {
         "@id": id("website"),
         url: site,
         name: "Tejo Sridhar",
+        alternateName: ["Tejo Sridhar M V S", "tejosridhar.dev"],
         description: bio,
         inLanguage: "en",
         publisher: author,

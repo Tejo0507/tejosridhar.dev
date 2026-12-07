@@ -29,7 +29,7 @@ export function About() {
           </BlurFade>
           <BlurFade inView delay={0.05} className="mt-6 space-y-4 text-[17px] leading-relaxed text-muted-foreground">
             <p>
-              I&rsquo;m a computer science (AI &amp; ML) student at SRMIST, Chennai. Most of my work is in agentic AI, multi-agent systems and retrieval.
+              I&rsquo;m Tejo Sridhar M V S, a computer science (AI &amp; ML) student at SRMIST, Chennai. Most of my work is in agentic AI, multi-agent systems and retrieval.
             </p>
             <p>
               I like understanding what happens underneath the abstractions, and I usually learn it by building something. I want to build AI systems that are useful, understandable, and a little harder to fool.
