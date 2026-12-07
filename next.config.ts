@@ -46,10 +46,19 @@ const nextConfig: NextConfig = {
   images: { formats: ["image/avif", "image/webp"] },
   async redirects() {
     return [
+      // The old .me domain still points here: send it to the one real address
+      // so Google never sees a second copy of the site.
+      {
+        source: "/:path*",
+        has: [{ type: "host" as const, value: "(www\\.)?tejosridhar\\.me" }],
+        destination: "https://www.tejosridhar.dev/:path*",
+        permanent: true,
+      },
+      // Section paths always point at the same section, so the redirect is permanent.
       ...sectionPaths.map((s) => ({
         source: `/${s}`,
         destination: `/#${s === "projects" ? "work" : s}`,
-        permanent: false,
+        permanent: true,
       })),
       { source: "/home", destination: "/", permanent: true },
       { source: "/index", destination: "/", permanent: true },
